@@ -174,9 +174,9 @@ function App() {
   return (
     <div className={`app-shell ${darkMode ? "dark-theme" : ""}`}>
       <aside className="sidebar">
-        <a className="brand" href="#" aria-label="Shortly home">
+        <a className="brand" href="#" aria-label="LinkScope home">
           <span className="brand-mark"><Link2 size={20} strokeWidth={2.6} /></span>
-          <span>shortly<span className="brand-period">.</span></span>
+          <span>LinkScope</span>
         </a>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
@@ -410,7 +410,7 @@ function App() {
                 </>
               )}
             </div>
-            <footer className="page-footer"><span>© 2025 Shortly</span><span>Made for links that go places <span className="footer-heart">♥</span></span></footer>
+            <footer className="page-footer"><span>© 2025 LinkScope</span><span>Made for links that go places <span className="footer-heart">♥</span></span></footer>
           </section>
         </div>
       </main>

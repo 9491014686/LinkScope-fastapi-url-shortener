@@ -1,7 +1,8 @@
 import logging
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.database import Base, create_database_engine, create_session_factory, get_db
-from app.models import ClickEvent, URL
+from app.models import URL, ClickEvent
 from app.schemas import (
     AnalyticsResponse,
     ClickEventResponse,
@@ -40,7 +41,7 @@ templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 
 def _as_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
+        return value.replace(tzinfo=UTC)
     return value
 
 
@@ -111,7 +112,11 @@ def create_app(
     @application.post(
         "/api/shorten", response_model=ShortenResponse, status_code=201
     )
-    def shorten(payload: ShortenRequest, request: Request, db: Session = Depends(db_dependency)):
+    def shorten(
+        payload: ShortenRequest,
+        request: Request,
+        db: Annotated[Session, Depends(db_dependency)],
+    ):
         record = create_short_url(
             db,
             payload,
@@ -141,8 +146,8 @@ def create_app(
     @application.get("/api/urls", response_model=URLListResponse)
     def list_urls(
         request: Request,
+        db: Annotated[Session, Depends(db_dependency)],
         page: int = 1,
-        db: Session = Depends(db_dependency),
     ):
         if page < 1:
             raise HTTPException(status_code=422, detail="Page must be at least 1.")
@@ -169,7 +174,7 @@ def create_app(
     def create_url(
         payload: URLCreateRequest,
         request: Request,
-        db: Session = Depends(db_dependency),
+        db: Annotated[Session, Depends(db_dependency)],
     ):
         record = create_short_url(
             db,
@@ -187,7 +192,7 @@ def create_app(
     def url_stats(
         url_id: int,
         request: Request,
-        db: Session = Depends(db_dependency),
+        db: Annotated[Session, Depends(db_dependency)],
     ):
         record = db.scalar(
             select(URL).where(URL.id == url_id, URL.deleted_at.is_(None))
@@ -195,14 +200,14 @@ def create_app(
         if record is None:
             raise HTTPException(status_code=404, detail="Short URL not found.")
 
-        today = datetime.now(timezone.utc).date()
+        today = datetime.now(UTC).date()
         first_day = today - timedelta(days=6)
         daily_counts = {first_day + timedelta(days=offset): 0 for offset in range(7)}
         timestamps = db.scalars(
             select(ClickEvent.timestamp).where(
                 ClickEvent.url_id == record.id,
                 ClickEvent.timestamp >= datetime.combine(
-                    first_day, datetime.min.time(), tzinfo=timezone.utc
+                    first_day, datetime.min.time(), tzinfo=UTC
                 ),
             )
         )
@@ -220,15 +225,16 @@ def create_app(
         )
 
     @application.delete("/api/urls/{url_id}", status_code=204)
-    def delete_url(url_id: int, db: Session = Depends(db_dependency)):
+    def delete_url(
+        url_id: int, db: Annotated[Session, Depends(db_dependency)]
+    ):
         record = db.scalar(
             select(URL).where(URL.id == url_id, URL.deleted_at.is_(None))
         )
         if record is None:
             raise HTTPException(status_code=404, detail="Short URL not found.")
-        record.deleted_at = datetime.now(timezone.utc)
+        record.deleted_at = datetime.now(UTC)
         db.commit()
-        return None
 
     @application.get(
         "/api/urls/{short_code}/redirect",
@@ -237,7 +243,7 @@ def create_app(
     def check_redirect(
         short_code: str,
         request: Request,
-        db: Session = Depends(db_dependency),
+        db: Annotated[Session, Depends(db_dependency)],
     ):
         record = db.scalar(
             select(URL).where(
@@ -248,7 +254,7 @@ def create_app(
         if record is None:
             raise HTTPException(status_code=404, detail="Short URL not found.")
         expires_at = record.expires_at
-        if expires_at is not None and _as_utc(expires_at) <= datetime.now(timezone.utc):
+        if expires_at is not None and _as_utc(expires_at) <= datetime.now(UTC):
             raise HTTPException(status_code=410, detail="Short URL has expired.")
         base_url = request.app.state.settings.base_url.rstrip("/")
         return RedirectCheckResponse(
@@ -256,11 +262,15 @@ def create_app(
             target_url=record.target_url,
         )
 
+    @application.get("/health", tags=["health"])
+    def health_check():
+        return {"status": "ok", "service": "url-shortener"}
+
     @application.get("/{short_code}")
     def redirect_short_url(
         short_code: str,
         request: Request,
-        db: Session = Depends(db_dependency),
+        db: Annotated[Session, Depends(db_dependency)],
     ):
         record = db.scalar(
             select(URL).where(
@@ -271,11 +281,11 @@ def create_app(
         if record is None:
             raise HTTPException(status_code=404, detail="Short URL not found.")
 
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         expires_at = record.expires_at
         if expires_at is not None:
             if expires_at.tzinfo is None:
-                expires_at = expires_at.replace(tzinfo=timezone.utc)
+                expires_at = expires_at.replace(tzinfo=UTC)
             if expires_at <= now:
                 raise HTTPException(status_code=410, detail="Short URL has expired.")
 
@@ -328,12 +338,16 @@ def create_app(
     @application.get(
         "/api/analytics/{short_code}", response_model=AnalyticsResponse
     )
-    def analytics(short_code: str, db: Session = Depends(db_dependency)):
+    def analytics(
+        short_code: str, db: Annotated[Session, Depends(db_dependency)]
+    ):
         return get_analytics(db, short_code)
 
     @application.get("/dashboard/{short_code}", response_class=HTMLResponse)
     def dashboard(
-        short_code: str, request: Request, db: Session = Depends(db_dependency)
+        short_code: str,
+        request: Request,
+        db: Annotated[Session, Depends(db_dependency)],
     ):
         analytics_data = get_analytics(db, short_code)
         return templates.TemplateResponse(
@@ -341,10 +355,6 @@ def create_app(
             name="dashboard.html",
             context={"analytics": analytics_data},
         )
-
-    @application.get("/health", tags=["health"])
-    def health_check():
-        return {"status": "ok", "service": "url-shortener"}
 
     return application
 

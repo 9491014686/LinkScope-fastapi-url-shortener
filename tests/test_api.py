@@ -1,8 +1,7 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.main import create_app
@@ -22,6 +21,12 @@ def client():
     )
     with TestClient(application) as test_client:
         yield test_client
+
+
+def test_health_check(client: TestClient) -> None:
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "url-shortener"}
 
 
 def test_create_and_redirect_with_click_analytics(client: TestClient) -> None:
@@ -103,7 +108,7 @@ def test_expired_urls_return_gone_and_missing_urls_return_not_found(
             URL(
                 short_code="expired-link",
                 target_url="https://example.com/",
-                expires_at=datetime.now(timezone.utc) - timedelta(hours=1),
+                expires_at=datetime.now(UTC) - timedelta(hours=1),
             )
         )
         db.commit()
@@ -119,7 +124,7 @@ def test_expiry_can_be_set_in_hours(client: TestClient) -> None:
     )
     assert response.status_code == 201
     expires_at = datetime.fromisoformat(response.json()["expires_at"])
-    assert datetime.now(timezone.utc) < expires_at.replace(tzinfo=timezone.utc)
+    assert datetime.now(UTC) < expires_at.replace(tzinfo=UTC)
 
 
 def test_dashboard_renders_analytics(client: TestClient) -> None:
