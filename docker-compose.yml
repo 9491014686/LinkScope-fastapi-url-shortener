@@ -1,0 +1,15 @@
+services:
+  url-shortener:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/shortener.db}
+      BASE_URL: ${BASE_URL:-http://localhost:8000}
+      DEFAULT_TTL_DAYS: ${DEFAULT_TTL_DAYS:-30}
+    volumes:
+      - shortener-data:/data
+    restart: unless-stopped
+
+volumes:
+  shortener-data:
